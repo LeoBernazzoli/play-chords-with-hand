@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.claude/
+
+# MediaPipe model weights, 8 MB. See README for the one-line download.
+hand_landmarker.task
+
+# graphcode plugin artifact
+knowledge.kg
