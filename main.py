@@ -54,7 +54,12 @@ RELEASE_TAIL = 0.25
 # passing a finger over a row on the way somewhere else does not select it.
 MENU_DWELL_FRAMES = 18
 MENU_ROW_HEIGHT = 62
-MENU_ROW_GAP = 14
+MENU_ROW_GAP = 12
+MENU_TOP = 100
+MENU_BOTTOM_MARGIN = 52
+MENU_MIN_ROW_HEIGHT = 30
+# Below this the second line of a row has nowhere to go and is dropped.
+MENU_NOTE_MIN_HEIGHT = 52
 
 COLOR_IDLE = (90, 90, 90)
 COLOR_LABEL = (210, 210, 210)
@@ -219,19 +224,20 @@ def draw_fingertip(frame: np.ndarray, fingertip: Point, pinching: bool) -> None:
 
 
 def menu_rows(width: int, height: int, count: int) -> list[tuple[int, int, int, int]]:
-    """Row rectangles, shared by the hit test and the drawing so they cannot drift."""
-    total = count * MENU_ROW_HEIGHT + (count - 1) * MENU_ROW_GAP
-    top = (height - total) // 2 + 24
-    left, right = int(width * 0.10), int(width * 0.90)
-    return [
-        (
-            left,
-            top + i * (MENU_ROW_HEIGHT + MENU_ROW_GAP),
-            right,
-            top + i * (MENU_ROW_HEIGHT + MENU_ROW_GAP) + MENU_ROW_HEIGHT,
-        )
-        for i in range(count)
-    ]
+    """Row rectangles, shared by the hit test and the drawing so they cannot drift.
+
+    Rows shrink to fit rather than running off the bottom of the frame, since
+    the number of chord sets is however many are in SONGS.
+    """
+    available = height - MENU_TOP - MENU_BOTTOM_MARGIN
+    row_height = (available - (count - 1) * MENU_ROW_GAP) // count
+    row_height = max(MENU_MIN_ROW_HEIGHT, min(MENU_ROW_HEIGHT, row_height))
+
+    pitch = row_height + MENU_ROW_GAP
+    used = count * row_height + (count - 1) * MENU_ROW_GAP
+    top = MENU_TOP + max(0, (available - used) // 2)
+    left, right = int(width * 0.08), int(width * 0.92)
+    return [(left, top + i * pitch, right, top + i * pitch + row_height) for i in range(count)]
 
 
 def menu_row_at(rows: list[tuple[int, int, int, int]], point: Point | None) -> int | None:
@@ -281,8 +287,11 @@ def draw_menu(
 
         cv2.rectangle(frame, (left, top), (right, bottom), color, 2 if hovered else 1)
         centre_y = (top + bottom) // 2
-        draw_text(frame, song["title"], (middle, centre_y - 8), 0.6, color)
-        draw_text(frame, song["note"], (middle, centre_y + 16), 0.34, (160, 160, 160))
+        if bottom - top >= MENU_NOTE_MIN_HEIGHT:
+            draw_text(frame, song["title"], (middle, centre_y - 8), 0.6, color)
+            draw_text(frame, song["note"], (middle, centre_y + 16), 0.34, (160, 160, 160))
+        else:
+            draw_text(frame, song["title"], (middle, centre_y), 0.55, color)
         if playing_now:
             draw_text(frame, "*", (left + 18, centre_y), 0.6, COLOR_ACTIVE)
 

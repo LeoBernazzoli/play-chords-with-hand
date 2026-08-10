@@ -42,6 +42,7 @@ QUALITIES = {
     "dom7b9": [0, 4, 10, 13],  # altered dominant, wants to resolve
     "dom13": [0, 4, 10, 21],
     "min11": [0, 3, 10, 17],
+    "min7b5": [0, 3, 6, 10],  # half-diminished, the ii of a minor key
 }
 
 # Every chord's upper notes get folded into this band. Because they all share
@@ -90,6 +91,51 @@ SONGS = {
             ("Fm9", "F3", "min9"),
             ("Ebm9", "Eb3", "min9"),
             ("Ab13", "Ab2", "dom13"),
+        ],
+    },
+    "fly-me-to-the-moon": {
+        "title": "Fly Me to the Moon",
+        "note": "the A section: a full lap of the circle of fifths",
+        "chords": [
+            ("Am7", "A2", "min7"),
+            ("Dm7", "D3", "min7"),
+            ("G7", "G3", "dom7"),
+            ("Cmaj7", "C3", "maj7"),
+            ("Fmaj7", "F3", "maj7"),
+            ("Bm7b5", "B2", "min7b5"),
+            ("E7", "E3", "dom7"),
+        ],
+    },
+    "autumn-leaves": {
+        "title": "Autumn Leaves",
+        "note": "ii-V-I in Bb major, then the same turn in G minor",
+        "chords": [
+            ("Cm7", "C3", "min7"),
+            ("F7", "F3", "dom7"),
+            ("Bbmaj7", "Bb2", "maj7"),
+            ("Ebmaj7", "Eb3", "maj7"),
+            ("Am7b5", "A2", "min7b5"),
+            ("D7b9", "D3", "dom7b9"),
+            ("Gm9", "G3", "min9"),
+        ],
+    },
+    "pop-axis": {
+        "title": "Pop axis",
+        "note": "I-V-vi-IV in C: plain triads, the four chords behind everything",
+        "chords": [
+            ("C", "C3", "maj"),
+            ("G", "G3", "maj"),
+            ("Am", "A2", "min"),
+            ("F", "F3", "maj"),
+        ],
+    },
+    "blues-in-c": {
+        "title": "Blues in C",
+        "note": "three dominant sevenths, big targets, no wrong order",
+        "chords": [
+            ("C7", "C3", "dom7"),
+            ("F7", "F3", "dom7"),
+            ("G7", "G3", "dom7"),
         ],
     },
     "c-major": {

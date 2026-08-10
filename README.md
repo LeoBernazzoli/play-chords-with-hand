@@ -49,14 +49,26 @@ passing over it, so you can move freely without triggering a change.
 **Pinch** mode makes the wedge only select, and the chord sounds while thumb
 and index touch — so you control exactly when notes start and stop.
 
-The default chord set is the four-bar loop from *Just the Two of Us*:
-`| Dbmaj9 | C7b9 | Fm9 | Ebm9  Ab13 |`. Sweep 1 → 2 → 3 → 4 → 5 in time and you
-are playing the song.
+## Chord sets
+
+Six are built in, switchable from the `M` menu without restarting.
+
+| Set | Chords | What it is |
+| --- | --- | --- |
+| Just the Two of Us | 5 | `Dbmaj9 C7b9 Fm9 Ebm9 Ab13` — the four-bar loop |
+| Fly Me to the Moon | 7 | the A section, a full lap of the circle of fifths |
+| Autumn Leaves | 7 | ii-V-I in Bb major, then the same turn in G minor |
+| Pop axis | 4 | I-V-vi-IV in C, the four chords behind half of pop |
+| Blues in C | 3 | three dominant sevenths, big targets, no wrong order |
+| C major jam | 6 | every diatonic seventh in C, so any order works |
+
+The wheel resizes itself to the number of chords, so *Blues in C* gives you
+three 120° targets to learn on, while *Autumn Leaves* asks for real aim.
 
 ```bash
-python main.py --song c-major   # start on a different set
-python main.py --list-cameras   # if the wrong camera opens
-python chords.py                # print the voicings, no camera or audio
+python main.py --song blues-in-c   # start on a different set
+python main.py --list-cameras      # if the wrong camera opens
+python chords.py autumn-leaves     # print the voicings, no camera or audio
 ```
 
 ## How it works
@@ -165,8 +177,10 @@ macOS also needs camera permission for whichever app launches Python
 ## Extending it
 
 Add a chord set to `SONGS` in `chords.py` as `(label, root note, quality)`
-entries, using any quality in `QUALITIES`. It appears in the `M` menu on the
-next run, and the wheel resizes itself to however many chords you list.
+entries, using any quality in `QUALITIES` — triads, sevenths, ninths,
+`dom7b9`, `dom13`, `min11`, `min7b5`. It appears in the `M` menu on the next
+run, the wheel resizes to however many chords you list, and the menu rows
+shrink to keep fitting.
 
 Other knobs: `DWELL_FRAMES` and `PINCH_RATIO` in `main.py` for trigger feel,
 `INNER_RADIUS_RATIO` / `OUTER_RADIUS_RATIO` for the ring, `HARMONICS` and the
