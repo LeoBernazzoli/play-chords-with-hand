@@ -36,10 +36,14 @@ take your hand out of frame.
 
 | Key | Action |
 | --- | --- |
-| `M` | chord-set menu — number keys pick, `M` or `ESC` closes |
+| `M` | chord-set menu — point at a row and hold to pick it, `M` or `ESC` closes |
 | `P` | hover / pinch triggering |
 | `H` | show or hide the hand skeleton |
 | `Q` or `ESC` | quit |
+
+The menu is navigated the same way as the wheel: hold your fingertip over a row
+and it fills up, committing when the bar completes. Nothing is selected by
+passing over it, so you can move freely without triggering a change.
 
 **Hover** mode plays a chord whenever your fingertip is inside its wedge.
 **Pinch** mode makes the wedge only select, and the chord sounds while thumb

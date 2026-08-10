@@ -3,7 +3,7 @@
     camera -> square crop -> MediaPipe -> fingertip (x, y) -> hit test -> synth
      OpenCV      numpy        landmarks      pure math        pure math   audio thread
 
-Keys:  M  open the chord-set menu (number keys pick, M or ESC closes)
+Keys:  M  chord-set menu: point at a row and hold to pick, M or ESC closes
        P  switch between hover and pinch triggering
        H  show/hide the hand skeleton
        Q or ESC  quit
@@ -49,6 +49,12 @@ WRIST, THUMB_TIP, INDEX_TIP, MIDDLE_MCP = 0, 4, 8, 9
 DWELL_FRAMES = 4
 PINCH_RATIO = 0.45
 RELEASE_TAIL = 0.25
+
+# Menu rows are committed by holding, which needs to be slow enough that
+# passing a finger over a row on the way somewhere else does not select it.
+MENU_DWELL_FRAMES = 18
+MENU_ROW_HEIGHT = 62
+MENU_ROW_GAP = 14
 
 COLOR_IDLE = (90, 90, 90)
 COLOR_LABEL = (210, 210, 210)
@@ -212,28 +218,75 @@ def draw_fingertip(frame: np.ndarray, fingertip: Point, pinching: bool) -> None:
     cv2.circle(frame, fingertip, 13, COLOR_WHITE, 1)
 
 
-def draw_menu(frame: np.ndarray, song_keys: list[str], current_song: str) -> None:
-    """Dim the video and list the chord sets; number keys pick one."""
-    overlay = frame.copy()
-    cv2.rectangle(overlay, (0, 0), (frame.shape[1], frame.shape[0]), COLOR_BLACK, -1)
-    cv2.addWeighted(overlay, 0.75, frame, 0.25, 0, frame)
-
-    middle = frame.shape[1] // 2
-    draw_text(frame, "CHORD SETS", (middle, 62), 0.8, COLOR_WHITE)
-    for row, key in enumerate(song_keys):
-        song = SONGS[key]
-        playing_now = key == current_song
-        top = 130 + row * 64
-        draw_text(
-            frame,
-            f"{'>' if playing_now else ' '} {row + 1}.  {song['title']}",
-            (middle, top),
-            0.62,
-            COLOR_ACTIVE if playing_now else COLOR_LABEL,
+def menu_rows(width: int, height: int, count: int) -> list[tuple[int, int, int, int]]:
+    """Row rectangles, shared by the hit test and the drawing so they cannot drift."""
+    total = count * MENU_ROW_HEIGHT + (count - 1) * MENU_ROW_GAP
+    top = (height - total) // 2 + 24
+    left, right = int(width * 0.10), int(width * 0.90)
+    return [
+        (
+            left,
+            top + i * (MENU_ROW_HEIGHT + MENU_ROW_GAP),
+            right,
+            top + i * (MENU_ROW_HEIGHT + MENU_ROW_GAP) + MENU_ROW_HEIGHT,
         )
-        draw_text(frame, song["note"], (middle, top + 24), 0.36, (150, 150, 150))
+        for i in range(count)
+    ]
 
-    draw_text(frame, "M or ESC to close", (middle, frame.shape[0] - 40), 0.45, COLOR_LABEL)
+
+def menu_row_at(rows: list[tuple[int, int, int, int]], point: Point | None) -> int | None:
+    if point is None:
+        return None
+    x, y = point
+    for index, (left, top, right, bottom) in enumerate(rows):
+        if left <= x <= right and top <= y <= bottom:
+            return index
+    return None
+
+
+def draw_menu(
+    frame: np.ndarray,
+    song_keys: list[str],
+    current_song: str,
+    hover_row: int | None,
+    progress: float,
+) -> None:
+    """Dim the video and list the chord sets as rows you can point at.
+
+    `progress` fills the hovered row as the dwell timer runs, so the selection
+    reads as deliberate rather than as something that fired on its own.
+    """
+    height, width = frame.shape[:2]
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (0, 0), (width, height), COLOR_BLACK, -1)
+    cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
+
+    middle = width // 2
+    draw_text(frame, "CHORD SETS", (middle, 54), 0.8, COLOR_WHITE)
+    draw_text(frame, "hold your finger on a row to pick it", (middle, 82), 0.42, COLOR_LABEL)
+
+    for index, (key, (left, top, right, bottom)) in enumerate(
+        zip(song_keys, menu_rows(width, height, len(song_keys)), strict=True)
+    ):
+        song = SONGS[key]
+        hovered = index == hover_row
+        playing_now = key == current_song
+        color = COLOR_HOVER if hovered else COLOR_ACTIVE if playing_now else COLOR_LABEL
+
+        if hovered and progress > 0.0:
+            fill_right = left + int((right - left) * min(progress, 1.0))
+            fill = frame.copy()
+            cv2.rectangle(fill, (left, top), (fill_right, bottom), COLOR_HOVER, -1)
+            cv2.addWeighted(fill, 0.35, frame, 0.65, 0, frame)
+
+        cv2.rectangle(frame, (left, top), (right, bottom), color, 2 if hovered else 1)
+        centre_y = (top + bottom) // 2
+        draw_text(frame, song["title"], (middle, centre_y - 8), 0.6, color)
+        draw_text(frame, song["note"], (middle, centre_y + 16), 0.34, (160, 160, 160))
+        if playing_now:
+            draw_text(frame, "*", (left + 18, centre_y), 0.6, COLOR_ACTIVE)
+
+    draw_text(frame, "M or ESC to close", (middle, height - 30), 0.45, COLOR_LABEL)
 
 
 def draw_hud(frame: np.ndarray, title: str, mode: str, fps: float, chord_name: str | None) -> None:
@@ -307,6 +360,8 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
     mode = "hover"
     show_skeleton = True
     menu_open = False
+    menu_pending: int | None = None
+    menu_frames = 0
     pending_wedge: int | None = None
     pending_frames = 0
     selected_wedge: int | None = None
@@ -372,8 +427,24 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
             if fingertip is not None:
                 draw_fingertip(frame, fingertip, pinching)
             draw_hud(frame, title, mode, fps, synth.current)
+
+            chosen_song: str | None = None
             if menu_open:
-                draw_menu(frame, song_keys, song)
+                rows = menu_rows(width, height, len(song_keys))
+                menu_hover = menu_row_at(rows, fingertip)
+                if menu_hover is not None and menu_hover == menu_pending:
+                    menu_frames += 1
+                else:
+                    menu_pending, menu_frames = menu_hover, 0
+
+                draw_menu(frame, song_keys, song, menu_hover, menu_frames / MENU_DWELL_FRAMES)
+                # Redrawn on top: the menu dims everything under it, and an
+                # invisible cursor makes the rows impossible to aim at.
+                if fingertip is not None:
+                    draw_fingertip(frame, fingertip, pinching)
+
+                if menu_pending is not None and menu_frames >= MENU_DWELL_FRAMES:
+                    chosen_song = song_keys[menu_pending]
 
             cv2.imshow("hand-tracker", frame)
             key = cv2.waitKey(1) & 0xFF
@@ -383,25 +454,27 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
                 # browsing chord sets cannot drop you out of the app.
                 if key in (27, ord("m")):
                     menu_open = False
-                elif ord("1") <= key <= ord("9"):
-                    choice = key - ord("1")
-                    if choice < len(song_keys):
-                        song = song_keys[choice]
-                        palette = build_palette(song)
-                        title = SONGS[song]["title"]
-                        # The new set may have a different number of wedges, so
-                        # any wedge held from the old one is meaningless.
-                        pending_wedge = selected_wedge = None
-                        pending_frames = 0
-                        menu_open = False
+                elif ord("1") <= key <= ord("9") and key - ord("1") < len(song_keys):
+                    chosen_song = song_keys[key - ord("1")]
             elif key in (27, ord("q")):
                 break
             elif key == ord("m"):
-                menu_open = True
+                menu_open, menu_pending, menu_frames = True, None, 0
             elif key == ord("p"):
                 mode = "pinch" if mode == "hover" else "hover"
             elif key == ord("h"):
                 show_skeleton = not show_skeleton
+
+            if chosen_song is not None:
+                song = chosen_song
+                palette = build_palette(song)
+                title = SONGS[song]["title"]
+                # Chord sets differ in length, so a wedge held from the old set
+                # may not exist in the new one.
+                pending_wedge = selected_wedge = None
+                pending_frames = 0
+                menu_open, menu_pending, menu_frames = False, None, 0
+                synth.all_off()
 
         synth.all_off()
         time.sleep(RELEASE_TAIL)
