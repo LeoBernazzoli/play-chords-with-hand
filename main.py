@@ -4,6 +4,7 @@
      OpenCV      numpy        landmarks      pure math        pure math   audio thread
 
 Keys:  M  chord-set menu: point at a row and hold to pick, M or ESC closes
+       S  cycle the instrument sound
        P  switch between hover and pinch triggering
        H  show/hide the hand skeleton
        Q or ESC  quit
@@ -28,7 +29,7 @@ from mediapipe.tasks.python.vision import (
 )
 
 from chords import DEFAULT_SONG, SONGS, build_palette
-from synth import Synth
+from synth import DEFAULT_TIMBRE, TIMBRES, Synth
 
 MODEL_PATH = "hand_landmarker.task"
 
@@ -298,8 +299,10 @@ def draw_menu(
     draw_text(frame, "M or ESC to close", (middle, height - 30), 0.45, COLOR_LABEL)
 
 
-def draw_hud(frame: np.ndarray, title: str, mode: str, fps: float, chord_name: str | None) -> None:
-    status = f"{mode.upper()}  |  {fps:4.1f} fps  |  {chord_name or '--'}"
+def draw_hud(
+    frame: np.ndarray, title: str, mode: str, timbre: str, fps: float, chord_name: str | None
+) -> None:
+    status = f"{mode.upper()}  |  {timbre}  |  {fps:4.1f} fps  |  {chord_name or '--'}"
     for text, position, scale in (
         (title, (12, 28), 0.6),
         (status, (12, frame.shape[0] - 14), 0.5),
@@ -349,7 +352,11 @@ def list_cameras(max_index: int = 4) -> None:
     cv2.destroyAllWindows()
 
 
-def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
+def run(
+    camera_index: int = CAMERA_INDEX,
+    song: str = DEFAULT_SONG,
+    timbre: str = DEFAULT_TIMBRE,
+) -> None:
     palette = build_palette(song)
     title = SONGS[song]["title"]
     print(f"{title} -- {SONGS[song]['note']}")
@@ -366,6 +373,7 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
     print(f"using camera index {camera_index}")
 
     song_keys = sorted(SONGS)
+    timbre_keys = list(TIMBRES)
     mode = "hover"
     show_skeleton = True
     menu_open = False
@@ -378,7 +386,7 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
     fps = 0.0
     previous_time = time.perf_counter()
 
-    with HandLandmarker.create_from_options(options) as landmarker, Synth() as synth:
+    with HandLandmarker.create_from_options(options) as landmarker, Synth(timbre=timbre) as synth:
         while True:
             ok, frame = capture.read()
             if not ok:
@@ -435,7 +443,7 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
             )
             if fingertip is not None:
                 draw_fingertip(frame, fingertip, pinching)
-            draw_hud(frame, title, mode, fps, synth.current)
+            draw_hud(frame, title, mode, synth.timbre, fps, synth.current)
 
             chosen_song: str | None = None
             if menu_open:
@@ -469,6 +477,9 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
                 break
             elif key == ord("m"):
                 menu_open, menu_pending, menu_frames = True, None, 0
+            elif key == ord("s"):
+                nxt = (timbre_keys.index(synth.timbre) + 1) % len(timbre_keys)
+                synth.set_timbre(timbre_keys[nxt])
             elif key == ord("p"):
                 mode = "pinch" if mode == "hover" else "hover"
             elif key == ord("h"):
@@ -506,6 +517,12 @@ def parse_args() -> argparse.Namespace:
         help="preview each camera index so you can find the built-in one",
     )
     parser.add_argument(
+        "--sound",
+        choices=list(TIMBRES),
+        default=DEFAULT_TIMBRE,
+        help="which instrument to start on (default: %(default)s)",
+    )
+    parser.add_argument(
         "--song",
         choices=sorted(SONGS),
         default=DEFAULT_SONG,
@@ -519,4 +536,4 @@ if __name__ == "__main__":
     if args.list_cameras:
         list_cameras()
     else:
-        run(args.camera, args.song)
+        run(args.camera, args.song, args.sound)
