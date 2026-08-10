@@ -1,11 +1,16 @@
 # play-chords-with-hand
 
-Point your index finger at a chord on screen and it plays. Real-time hand
-tracking with MediaPipe, hit testing against a ring of chord wedges, and an
-additive synthesiser rendering the audio live.
+Play chords in the air. Your webcam tracks your hand, a ring of chord wedges is
+drawn over the video, and pointing at one plays it through a synthesiser
+generated sample by sample in real time.
 
-Built for macOS; the only platform-specific parts are the camera permissions
-and the Continuity Camera note below.
+No MIDI files, no audio samples, no chord library. The sound is computed from
+frequencies, and the frequencies are computed from music theory.
+
+```
+camera -> square crop -> MediaPipe -> fingertip (x, y) -> hit test -> synth
+ OpenCV      numpy        landmarks      pure math        pure math   audio thread
+```
 
 ## Setup
 
@@ -16,114 +21,154 @@ pip install -r requirements.txt
 
 # MediaPipe model weights, 8 MB, not tracked in git
 curl -O https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-```
 
-## Run
-
-```bash
 python main.py
 ```
 
+Built and tested on macOS with Python 3.12.
+
+## Playing it
+
+Chords sit in a ring, numbered in progression order clockwise from the top.
+Point outward and the wedge your fingertip lands in plays. The hole in the
+middle is a rest position: drop back to the centre to stop, without having to
+take your hand out of frame.
+
 | Key | Action |
 | --- | --- |
-| `P` | toggle hover / pinch triggering |
+| `M` | chord-set menu — number keys pick, `M` or `ESC` closes |
+| `P` | hover / pinch triggering |
 | `H` | show or hide the hand skeleton |
 | `Q` or `ESC` | quit |
 
-Chords sit in a ring around the centre of the frame, numbered in progression
-order clockwise from the top. Point outward and the wedge your fingertip lands
-in plays; the hole in the middle is a rest position that plays nothing, so you
-can drop back to centre to stop.
+**Hover** mode plays a chord whenever your fingertip is inside its wedge.
+**Pinch** mode makes the wedge only select, and the chord sounds while thumb
+and index touch — so you control exactly when notes start and stop.
 
-## Songs
-
-```bash
-python main.py                      # Just the Two of Us (default)
-python main.py --song c-major       # every diatonic seventh in C
-python chords.py just-the-two-of-us # print the voicings without running anything
-```
-
-**Just the Two of Us** is the 4-bar loop
-`| Dbmaj9 | C7b9 | Fm9 | Ebm9  Ab13 |`. Sweep the ring 1 -> 2 -> 3 -> 4 -> 5
-in time and you are playing the song; hold on 1 to rest on the tonic.
-
-Add your own in `SONGS` in `chords.py` as `(label, root note, quality)`, using
-any quality from `QUALITIES`. The wheel resizes itself to however many chords
-you list.
-
-In **hover** mode a chord sounds whenever your fingertip is inside its wedge.
-In **pinch** mode the wedge only selects; the chord sounds while thumb and
-index touch, so you control when notes start and stop.
-
-## Files
-
-| File | Role |
-| --- | --- |
-| `main.py` | camera loop, hand tracking, hit testing, drawing |
-| `synth.py` | additive synthesiser on its own audio thread |
-| `chords.py` | chord tables and MIDI-to-frequency maths |
-| `hand_landmarker.task` | MediaPipe model weights (7.8 MB) |
-
-Each module runs standalone for debugging:
+The default chord set is the four-bar loop from *Just the Two of Us*:
+`| Dbmaj9 | C7b9 | Fm9 | Ebm9  Ab13 |`. Sweep 1 → 2 → 3 → 4 → 5 in time and you
+are playing the song.
 
 ```bash
-python chords.py   # prints the frequencies of every chord
-python synth.py    # plays four chords, no camera needed
+python main.py --song c-major   # start on a different set
+python main.py --list-cameras   # if the wrong camera opens
+python chords.py                # print the voicings, no camera or audio
 ```
 
-## Notes on this MediaPipe version
+## How it works
 
-This project uses **mediapipe 1.0**, where `mp.solutions.hands` no longer
-exists. Nearly every tutorial online targets the old API and will not run.
-The current entry point is:
+Three files, one job each.
+
+### `main.py` — vision and interaction
+
+Each frame is mirrored, cropped square, and handed to MediaPipe's
+`HandLandmarker`, which returns 21 landmarks. Only the index fingertip
+(landmark 8) matters for aiming; the thumb tip and wrist are used to detect a
+pinch.
+
+Hit testing is polar rather than rectangular. The fingertip is converted to an
+angle and a radius from the centre: the angle picks the wedge, and the radius
+acts as an on/off gate through the rest zone in the middle. This suits pointing
+far better than a grid, because a hand naturally pivots around a point.
+
+### `synth.py` — audio
+
+A `sounddevice` output stream calls back on a real-time audio thread roughly
+every 11 ms, and that callback synthesises the waveform additively from sine
+harmonics. The video loop never touches audio directly; it just says which
+chord should be sounding.
+
+### `chords.py` — music theory
+
+Chords are stored as a root note and a quality (`maj9`, `dom7b9`, `min11`…),
+never as raw frequencies. Frequencies are derived on load:
+`440 · 2^((n − 69) / 12)`.
+
+## Details worth a look
+
+Most of the work in this project went into four problems that are invisible
+when solved and obvious when not.
+
+**Voice leading by register folding.** Stacking chord tones upward from the
+root makes progressions lurch in parallel — the sound of a chord chart being
+read aloud. Instead, `voice()` keeps the root in the bass and folds every other
+tone into one narrow register. Because consecutive chords share that band, they
+land on nearly the same notes:
+
+```
+Ebm9   bass 51   upper 61 65 66
+Ab13   bass 44   upper 60 65 66
+```
+
+One semitone of movement across a chord change, for free, with no per-chord
+voicings written by hand.
+
+**Click-free audio.** Three separate causes of clicks, three fixes: oscillator
+phase is carried across callback buffers rather than restarting at zero;
+amplitude is ramped rather than stepped; and chord changes crossfade between
+two voice banks, so a new chord fades in while the old one fades out instead of
+being cut off.
+
+**Debounced triggering.** The tracked fingertip jitters by a pixel or two. A
+naive hit test retriggers dozens of times a second along a wedge border, which
+sounds like a machine gun. A wedge has to hold for several consecutive frames
+before it commits.
+
+**Drawing a ring segment.** OpenCV has no annulus primitive. The tempting trick
+— an arc stroked at the band width — is geometrically equivalent but renders as
+a teardrop at this thickness. Each wedge is built explicitly instead: out along
+the outer arc, back along the inner, closed into a polygon.
+
+## Notes on MediaPipe 1.0
+
+This project targets **mediapipe 1.0**, where `mp.solutions.hands` no longer
+exists. Most tutorials online still use it and will not run. The current entry
+point is:
 
 ```python
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
 ```
 
-Other things worth knowing:
+Things the migration does not advertise:
 
-- The model file is **not** bundled with the package. Re-download it with:
-  ```bash
-  curl -O https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-  ```
-- Landmarks are normalised to `0.0-1.0`, not pixels. Multiply by frame width
-  and height. Do any cropping *before* detection or the coordinates map into
-  the wrong image.
-- `detect_for_video` requires strictly increasing timestamps.
-- Frames must be RGB. Passing OpenCV's native BGR does not error, it just
+- The model file is **not** bundled with the package; download it yourself.
+- Landmarks are normalised to `0.0–1.0`, not pixels. Multiply by frame width
+  and height, and do any cropping *before* detection or the coordinates map
+  into the wrong image.
+- `detect_for_video` rejects any timestamp that does not strictly increase.
+- Frames must be RGB. Passing OpenCV's native BGR does not raise, it just
   detects badly.
 - Mirroring the frame swaps `result.handedness`, so "Left" means the user's
-  right hand. This project ignores handedness entirely.
-
-## Tweaks
-
-- Chords: edit `SONGS` in `chords.py`. `QUALITIES` has triads, sevenths,
-  ninths, `dom7b9`, `dom13` and `min11`.
-- Voicing register: `UPPER_LOW` / `UPPER_HIGH` in `chords.py`.
-- Ring size: `INNER_RADIUS_RATIO` / `OUTER_RADIUS_RATIO` in `main.py`. The
-  wedge count follows the length of `PALETTE` automatically.
-- Retrigger sensitivity: `DWELL_FRAMES` (higher is steadier, slower).
-- Pinch sensitivity: `PINCH_RATIO` (higher triggers more easily).
-- Tone: `HARMONICS` in `synth.py`, or `ATTACK_SECONDS` / `RELEASE_SECONDS`
-  for how sharply notes start and stop.
+  right hand.
 
 ## Picking the right camera
 
-macOS hands OpenCV bare device indices with no names, and a **Continuity
-Camera** (a nearby iPhone) can take index 0 away from the built-in FaceTime HD
-camera. If the wrong one opens:
+macOS hands OpenCV bare device indices with no names, and a Continuity Camera
+(a nearby iPhone) can take index 0 from the built-in webcam.
 
 ```bash
-python main.py --list-cameras   # shows a frame from each index, any key to advance
-python main.py --camera 1       # then run with the index you recognised
+python main.py --list-cameras   # a frame from each index, any key to advance
+python main.py --camera 1       # then run with the one you recognised
 ```
 
-To make it stick, edit `CAMERA_INDEX` in `main.py`.
+Set `CAMERA_INDEX` in `main.py` to make it stick, or turn the phone off as a
+camera under **Settings → General → AirPlay & Continuity → Continuity Camera**.
 
-To stop the iPhone offering itself at all, turn it off on the phone:
-**Settings > General > AirPlay & Continuity > Continuity Camera**.
+macOS also needs camera permission for whichever app launches Python
+(System Settings → Privacy & Security → Camera).
 
-macOS needs camera permission for whichever app launches Python
-(System Settings > Privacy & Security > Camera).
+## Extending it
+
+Add a chord set to `SONGS` in `chords.py` as `(label, root note, quality)`
+entries, using any quality in `QUALITIES`. It appears in the `M` menu on the
+next run, and the wheel resizes itself to however many chords you list.
+
+Other knobs: `DWELL_FRAMES` and `PINCH_RATIO` in `main.py` for trigger feel,
+`INNER_RADIUS_RATIO` / `OUTER_RADIUS_RATIO` for the ring, `HARMONICS` and the
+attack/release times in `synth.py` for tone, and `UPPER_LOW` / `UPPER_HIGH` in
+`chords.py` for the voicing register.
+
+## Built with
+
+Python 3.12 · MediaPipe 1.0 · OpenCV · NumPy · sounddevice

@@ -3,7 +3,8 @@
     camera -> square crop -> MediaPipe -> fingertip (x, y) -> hit test -> synth
      OpenCV      numpy        landmarks      pure math        pure math   audio thread
 
-Keys:  P  switch between hover and pinch triggering
+Keys:  M  open the chord-set menu (number keys pick, M or ESC closes)
+       P  switch between hover and pinch triggering
        H  show/hide the hand skeleton
        Q or ESC  quit
 
@@ -211,6 +212,30 @@ def draw_fingertip(frame: np.ndarray, fingertip: Point, pinching: bool) -> None:
     cv2.circle(frame, fingertip, 13, COLOR_WHITE, 1)
 
 
+def draw_menu(frame: np.ndarray, song_keys: list[str], current_song: str) -> None:
+    """Dim the video and list the chord sets; number keys pick one."""
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (0, 0), (frame.shape[1], frame.shape[0]), COLOR_BLACK, -1)
+    cv2.addWeighted(overlay, 0.75, frame, 0.25, 0, frame)
+
+    middle = frame.shape[1] // 2
+    draw_text(frame, "CHORD SETS", (middle, 62), 0.8, COLOR_WHITE)
+    for row, key in enumerate(song_keys):
+        song = SONGS[key]
+        playing_now = key == current_song
+        top = 130 + row * 64
+        draw_text(
+            frame,
+            f"{'>' if playing_now else ' '} {row + 1}.  {song['title']}",
+            (middle, top),
+            0.62,
+            COLOR_ACTIVE if playing_now else COLOR_LABEL,
+        )
+        draw_text(frame, song["note"], (middle, top + 24), 0.36, (150, 150, 150))
+
+    draw_text(frame, "M or ESC to close", (middle, frame.shape[0] - 40), 0.45, COLOR_LABEL)
+
+
 def draw_hud(frame: np.ndarray, title: str, mode: str, fps: float, chord_name: str | None) -> None:
     status = f"{mode.upper()}  |  {fps:4.1f} fps  |  {chord_name or '--'}"
     for text, position, scale in (
@@ -278,8 +303,10 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
     capture = open_capture(camera_index)
     print(f"using camera index {camera_index}")
 
+    song_keys = sorted(SONGS)
     mode = "hover"
     show_skeleton = True
+    menu_open = False
     pending_wedge: int | None = None
     pending_frames = 0
     selected_wedge: int | None = None
@@ -328,7 +355,7 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
             if pending_frames >= DWELL_FRAMES:
                 selected_wedge = pending_wedge
 
-            playing = selected_wedge is not None and (mode == "hover" or pinching)
+            playing = not menu_open and selected_wedge is not None and (mode == "hover" or pinching)
             if playing:
                 chord = palette[selected_wedge]
                 synth.set_chord(chord["name"], chord["freqs"])
@@ -345,14 +372,35 @@ def run(camera_index: int = CAMERA_INDEX, song: str = DEFAULT_SONG) -> None:
             if fingertip is not None:
                 draw_fingertip(frame, fingertip, pinching)
             draw_hud(frame, title, mode, fps, synth.current)
+            if menu_open:
+                draw_menu(frame, song_keys, song)
 
             cv2.imshow("hand-tracker", frame)
             key = cv2.waitKey(1) & 0xFF
-            if key in (27, ord("q")):
+
+            if menu_open:
+                # ESC closes the menu rather than quitting, so a mis-key while
+                # browsing chord sets cannot drop you out of the app.
+                if key in (27, ord("m")):
+                    menu_open = False
+                elif ord("1") <= key <= ord("9"):
+                    choice = key - ord("1")
+                    if choice < len(song_keys):
+                        song = song_keys[choice]
+                        palette = build_palette(song)
+                        title = SONGS[song]["title"]
+                        # The new set may have a different number of wedges, so
+                        # any wedge held from the old one is meaningless.
+                        pending_wedge = selected_wedge = None
+                        pending_frames = 0
+                        menu_open = False
+            elif key in (27, ord("q")):
                 break
-            if key == ord("p"):
+            elif key == ord("m"):
+                menu_open = True
+            elif key == ord("p"):
                 mode = "pinch" if mode == "hover" else "hover"
-            if key == ord("h"):
+            elif key == ord("h"):
                 show_skeleton = not show_skeleton
 
         synth.all_off()
