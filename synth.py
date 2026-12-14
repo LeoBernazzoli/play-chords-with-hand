@@ -21,7 +21,6 @@ import threading
 from collections.abc import Sequence
 
 import numpy as np
-import sounddevice as sd
 
 SAMPLE_RATE = 48000
 BLOCK_SIZE = 512  # ~10.7 ms per callback
@@ -85,10 +84,15 @@ class Synth:
         self._current_freqs: list[float] = []
         self._timbre = timbre
         self._bank_timbre = [timbre, timbre]
-        self._stream: sd.OutputStream | None = None
+        self._stream = None  # a sounddevice.OutputStream between start() and stop()
 
     def start(self) -> None:
         """Open the audio device and start playing whatever `render()` produces."""
+        # Imported here, not at the top: importing sounddevice initialises
+        # PortAudio, which fails on a Linux machine with no sound server (a CI
+        # runner, say), and rendering offline needs none of it.
+        import sounddevice as sd
+
         self._stream = sd.OutputStream(
             samplerate=self.samplerate,
             channels=1,
