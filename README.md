@@ -1,8 +1,65 @@
 # play-chords-with-hand
 
-Play chords in the air. Your webcam tracks your hand, a ring of chord wedges is
-drawn over the video, and pointing at one plays it through a synthesiser
-generated sample by sample in real time.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**Play chords in the air.** Your webcam tracks your hand, a ring of chord
+wedges is drawn over the video, and pointing at one plays it through a
+synthesiser generated sample by sample in real time.
+
+## Quickstart
+
+You need a webcam and Python 3.12. Built and tested on macOS.
+
+```bash
+git clone https://github.com/LeoBernazzoli/play-chords-with-hand.git
+cd play-chords-with-hand
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# MediaPipe model weights, 8 MB, not tracked in git
+curl -O https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+
+python main.py
+```
+
+Point your index finger at a wedge to play its chord, and move it into the
+hole in the middle to stop. On the first run, macOS asks you to let your
+terminal use the camera.
+
+| Key | Action |
+| --- | --- |
+| `M` | chord-set menu — point at a row and hold to pick it |
+| `S` | cycle the instrument sound |
+| `P` | hover / pinch triggering |
+| `H` | show or hide the hand skeleton |
+| `Q` or `ESC` | quit |
+
+```bash
+python main.py --song blues-in-c --sound rhodes
+python main.py --list-cameras      # if the wrong camera opens
+python chords.py autumn-leaves     # print voicings, no camera or audio
+python synth.py                    # play every timbre, no camera
+```
+
+## Tests
+
+```bash
+pip install --group dev    # pytest and ruff, needs pip 25.1 or newer
+pytest
+```
+
+`tests/test_chords.py` checks note names, frequencies and voicings.
+`tests/test_synth.py` renders the synthesiser offline into NumPy arrays and
+checks what you would hear: the partials of each timbre, the release times,
+and the click metric from [Experiment 3](#experiment-3--why-did-it-sound-so-bad)
+across note, chord and timbre changes. Neither needs a camera or a sound card.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+---
 
 No MIDI files, no audio samples, no chord library. The sound is computed from
 frequencies, the frequencies are computed from music theory, and the theory is
@@ -28,36 +85,6 @@ in space?*
 Not a hand-controlled MIDI trigger; an instrument. That means the interaction
 has to feel deliberate: no accidental notes, no lag between pointing and sound,
 and some way to stop playing that is not "leave the frame".
-
-## Setup
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-# MediaPipe model weights, 8 MB, not tracked in git
-curl -O https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-
-python main.py
-```
-
-Built and tested on macOS with Python 3.12.
-
-| Key | Action |
-| --- | --- |
-| `M` | chord-set menu — point at a row and hold to pick it |
-| `S` | cycle the instrument sound |
-| `P` | hover / pinch triggering |
-| `H` | show or hide the hand skeleton |
-| `Q` or `ESC` | quit |
-
-```bash
-python main.py --song blues-in-c --sound rhodes
-python main.py --list-cameras      # if the wrong camera opens
-python chords.py autumn-leaves     # print voicings, no camera or audio
-python synth.py                    # play every timbre, no camera
-```
 
 ---
 
@@ -243,6 +270,7 @@ targets to learn on while *Autumn Leaves* asks for real aim.
 | `main.py` | capture, tracking, polar hit testing, all drawing |
 | `synth.py` | additive synthesis on the audio thread |
 | `chords.py` | note names, chord qualities, voicing, song presets |
+| `tests/` | pytest suite, no camera or sound card needed |
 
 Add a chord set to `SONGS` in `chords.py` as `(label, root note, quality)`
 entries, or an instrument to `TIMBRES` in `synth.py` as a list of partials.
