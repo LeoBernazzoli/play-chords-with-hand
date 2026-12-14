@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 # The same pins as requirements.txt, which the README installs from.
 dependencies = [
     "mediapipe==1.0.0",
-    "opencv-python==5.0.0.93",
+    "opencv-contrib-python==5.1.0.95",  # mediapipe's OpenCV build, see requirements.txt
     "numpy==2.5.2",
     "sounddevice==0.5.5",
 ]
