@@ -2,9 +2,10 @@
 
 Design notes, because the non-obvious parts are what make it sound good:
 
-* sounddevice calls `_callback` on a real-time audio thread. It must never do
-  slow work (no printing, no OpenCV, no allocation storms) or you get dropouts.
-  The video loop talks to it only through `set_chord()` / `all_off()`.
+* sounddevice calls `_callback` on a real-time audio thread, and the callback
+  only copies out what `render()` returns. Neither may do slow work (no
+  printing, no OpenCV, no allocation storms) or you get dropouts. The video
+  loop talks to the synth only through `set_chord()` / `all_off()`.
 * Oscillator phase is carried across callbacks. Restarting each buffer at phase
   zero is the classic cause of a click every ~10 ms.
 * Amplitude is ramped, never stepped. A hard 0 -> 1 jump is a click.
@@ -84,21 +85,24 @@ class Synth:
         self._current_freqs: list[float] = []
         self._timbre = timbre
         self._bank_timbre = [timbre, timbre]
+        self._stream: sd.OutputStream | None = None
 
+    def start(self) -> None:
+        """Open the audio device and start playing whatever `render()` produces."""
         self._stream = sd.OutputStream(
-            samplerate=samplerate,
+            samplerate=self.samplerate,
             channels=1,
             blocksize=BLOCK_SIZE,
             dtype="float32",
             callback=self._callback,
         )
-
-    def start(self) -> None:
         self._stream.start()
 
     def stop(self) -> None:
-        self._stream.stop()
-        self._stream.close()
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream.close()
+            self._stream = None
 
     def __enter__(self) -> "Synth":
         self.start()
@@ -169,7 +173,13 @@ class Synth:
         step = frames / (spec["release"] * self.samplerate)
         return max(target, current - step)
 
-    def _callback(self, outdata, frames, _time_info, _status) -> None:
+    def render(self, frames: int) -> np.ndarray:
+        """The next `frames` samples as float32, advancing envelopes and phases.
+
+        While the stream runs, only the audio thread may call this. With no
+        stream started, calling it directly synthesises the same audio offline,
+        which is how the tests examine the waveform.
+        """
         with self._lock:
             freqs = self._freqs.copy()
             targets = self._target.copy()
@@ -210,7 +220,10 @@ class Synth:
                 mix += bank_signal * envelope * spec["gain"]
 
         # tanh keeps peaks polite if both banks overlap mid-crossfade.
-        outdata[:] = np.tanh(mix * MASTER_GAIN * 1.5).reshape(-1, 1).astype(np.float32)
+        return np.tanh(mix * MASTER_GAIN * 1.5).astype(np.float32)
+
+    def _callback(self, outdata, frames, _time_info, _status) -> None:
+        outdata[:, 0] = self.render(frames)
 
 
 if __name__ == "__main__":
