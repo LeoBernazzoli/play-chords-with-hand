@@ -54,8 +54,10 @@ pytest
 `tests/test_synth.py` renders the synthesiser offline into NumPy arrays and
 checks what you would hear: the partials of each timbre, the release times,
 and the click metric from [Experiment 3](#experiment-3--why-did-it-sound-so-bad)
-across note, chord and timbre changes. Neither needs a camera or a sound card,
-so [CI](.github/workflows/ci.yml) runs them, with `ruff`, on every pull request.
+across note, chord and timbre changes. `tests/test_main.py` starts the app
+without the model and checks that it says how to download it. None of them
+needs a camera or a sound card, so [CI](.github/workflows/ci.yml) runs them,
+with `ruff`, on every pull request.
 
 ## License
 
