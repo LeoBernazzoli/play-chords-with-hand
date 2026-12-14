@@ -1,5 +1,6 @@
 # play-chords-with-hand
 
+[![CI](https://github.com/LeoBernazzoli/play-chords-with-hand/actions/workflows/ci.yml/badge.svg)](https://github.com/LeoBernazzoli/play-chords-with-hand/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Play chords in the air.** Your webcam tracks your hand, a ring of chord
@@ -53,7 +54,8 @@ pytest
 `tests/test_synth.py` renders the synthesiser offline into NumPy arrays and
 checks what you would hear: the partials of each timbre, the release times,
 and the click metric from [Experiment 3](#experiment-3--why-did-it-sound-so-bad)
-across note, chord and timbre changes. Neither needs a camera or a sound card.
+across note, chord and timbre changes. Neither needs a camera or a sound card,
+so [CI](.github/workflows/ci.yml) runs them, with `ruff`, on every pull request.
 
 ## License
 
