@@ -22,9 +22,6 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             pyproject.toml
-      # sounddevice loads PortAudio when it is imported. The tests never open
-      # an audio device, but the library has to be installed.
-      - run: sudo apt-get update && sudo apt-get install --yes libportaudio2
       # --group needs pip 25.1 or newer.
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt --group dev
