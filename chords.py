@@ -158,7 +158,7 @@ DEFAULT_SONG = "just-the-two-of-us"
 def build_palette(song: str = DEFAULT_SONG) -> list[dict]:
     """Precompute frequencies once at startup so the video loop stays cheap."""
     if song not in SONGS:
-        raise SystemExit(f"unknown song '{song}'. try: {', '.join(SONGS)}")
+        raise ValueError(f"unknown song '{song}'. try: {', '.join(SONGS)}")
     palette = []
     for step, (label, root_name, quality) in enumerate(SONGS[song]["chords"], start=1):
         notes = voice(note_to_midi(root_name), quality)
@@ -177,12 +177,14 @@ if __name__ == "__main__":
     import sys
 
     key = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SONG
-    song = SONGS.get(key)
-    if song is None:
-        raise SystemExit(f"unknown song '{key}'. try: {', '.join(SONGS)}")
+    try:
+        palette = build_palette(key)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
 
+    song = SONGS[key]
     print(f"{song['title']}  --  {song['note']}\n")
-    for chord in build_palette(key):
+    for chord in palette:
         notes = " ".join(f"{n:3d}" for n in chord["notes"])
         freqs = " ".join(f"{f:6.1f}" for f in chord["freqs"])
         print(f"{chord['step']}. {chord['name']:>8}  midi[{notes} ]  {freqs} Hz")
