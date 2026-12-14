@@ -1,3 +1,29 @@
+[project]
+name = "play-chords-with-hand"
+version = "0.1.0"
+description = "Point at a chord wheel over your webcam feed and it plays: MediaPipe hand tracking and a real-time additive synthesiser."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Leo Bernazzoli" }]
+requires-python = ">=3.12"
+# The same pins as requirements.txt, which the README installs from.
+dependencies = [
+    "mediapipe==1.0.0",
+    "opencv-python==5.0.0.93",
+    "numpy==2.5.2",
+    "sounddevice==0.5.5",
+]
+
+[project.urls]
+Repository = "https://github.com/LeoBernazzoli/play-chords-with-hand"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -7,3 +33,10 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RET", "C4", "ARG", "PTH"]
 
 [tool.ruff.format]
 docstring-code-format = true
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+# The modules live at the repository root, not in an installed package.
+pythonpath = ["."]
+strict = true
