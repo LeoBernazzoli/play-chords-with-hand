@@ -15,7 +15,9 @@ Run `python main.py --list-cameras` if the wrong camera opens.
 from __future__ import annotations
 
 import argparse
+import shlex
 import time
+from pathlib import Path
 
 import cv2
 import mediapipe as mp
@@ -31,7 +33,10 @@ from mediapipe.tasks.python.vision import (
 from chords import DEFAULT_SONG, SONGS, build_palette
 from synth import DEFAULT_TIMBRE, TIMBRES, Synth
 
-MODEL_PATH = "hand_landmarker.task"
+# MediaPipe's hand tracking model, not tracked in git. Resolved against this
+# file rather than the working directory, so main.py runs from any folder.
+MODEL_PATH = Path(__file__).resolve().parent / "hand_landmarker.task"
+MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 
 # macOS gives OpenCV device indices, never names, and the order shifts when a
 # Continuity Camera (an iPhone) connects: it can take index 0 from the built-in
@@ -311,6 +316,20 @@ def draw_hud(
         cv2.putText(frame, text, position, FONT, scale, COLOR_WHITE, 2)
 
 
+def check_model(path: Path) -> None:
+    """Exit with download instructions if the hand tracking model is missing.
+
+    MediaPipe only reports a bare FileNotFoundError, and only after the camera
+    is already on.
+    """
+    if not path.is_file():
+        raise SystemExit(
+            "The hand tracking model is missing. Download it (MediaPipe weights, "
+            "8 MB, not tracked in git) with:\n\n"
+            f"    curl -o {shlex.quote(str(path))} {MODEL_URL}"
+        )
+
+
 def open_capture(camera_index: int) -> cv2.VideoCapture:
     capture = cv2.VideoCapture(camera_index)
     capture.set(cv2.CAP_PROP_FRAME_WIDTH, CAPTURE_WIDTH)
@@ -357,12 +376,14 @@ def run(
     song: str = DEFAULT_SONG,
     timbre: str = DEFAULT_TIMBRE,
 ) -> None:
+    check_model(MODEL_PATH)
     palette = build_palette(song)
     title = SONGS[song]["title"]
     print(f"{title} -- {SONGS[song]['note']}")
 
     options = HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=MODEL_PATH),
+        # A str, not a Path: MediaPipe calls .encode() on it.
+        base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
         running_mode=RunningMode.VIDEO,
         num_hands=1,
         min_hand_detection_confidence=0.6,
@@ -504,7 +525,9 @@ def run(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "--camera",
         type=int,
